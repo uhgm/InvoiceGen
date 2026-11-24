@@ -107,6 +107,13 @@ PDFや設定ファイルが残っていても配布ZIPには含まれません�
   （ライセンス全文は `invoice_app/assets/BIZ_UDGothic_OFL.txt`）
 
 
+## 応援する
+
+このツールが役に立ったら、応援してもらえるとうれしいです。
+
+<a href="https://www.buymeacoffee.com/uhgm"><img src="https://img.buymeacoffee.com/button-api/?text=Buy me a pizza&emoji=🍕&slug=uhgm&button_colour=FFDD00&font_colour=000000&font_family=Bree&outline_colour=000000&coffee_colour=ffffff" /></a>
+
+
 ## クレジット
 
 - 開発：ClaudeCord & uhgm
