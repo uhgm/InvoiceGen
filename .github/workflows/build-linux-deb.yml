@@ -1,0 +1,164 @@
+name: Linux deb ビルド
+
+# Linux版の .deb パッケージ（invoice-generator-tool_<バージョン>_amd64.deb）を、GitHubのUbuntuマシンで作る。
+# 中身は build_deb.sh そのもの（手元のLinuxで作るときと同じ手順）を動かしている。
+#
+# Ubuntu 22.04 で作る理由：
+#   PyInstallerで作ったアプリは、作ったLinuxより古いLinux（正確にはglibcが古いもの）では動かない。
+#   最新のUbuntuで作ると古めのパソコンで起動できなくなるので、少し古い版で作っている。
+#
+# 流れ：
+#   1. build_deb.sh で .deb を作る
+#   2. .deb の中身（バージョン・依存パッケージ・同梱フォント）を確かめる
+#   3. apt で実際にインストールし、画面のない環境（Xvfb）で起動して、メイン画面が開くか確かめる
+#   4. Releaseのときだけ添付し、添付したものをダウンロードし直して壊れていないか確かめる
+#
+# いつ動くか：
+#   - Releaseを公開したとき → そのタグのコードで作り、そのReleaseに添付する
+#   - 手動実行（Actions → 「Linux deb ビルド」→ Run workflow でタグを入力）
+#       → 指定したタグのコードで作り直して添付する（同名ファイルは上書き）。
+#   - invoice_app などを変更するPR → 1〜3だけ（Releaseには添付しない。
+#       できた .deb は、Actionsの実行画面の「Artifacts」からダウンロードできる）
+#
+# .deb版はアプリの「🔄 アップデート確認」で自動更新できない（新しい版があることを知らせ、
+# 配布ページを開くだけ）。新しい .deb をダウンロードして入れ直してもらう。
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "ビルドしてReleaseに添付するタグ（例: v1.11）"
+        required: true
+  pull_request:
+    paths:
+      - "invoice_app/**"
+      - ".github/workflows/build-linux-deb.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      # PRのときは空（＝Releaseには添付しない）
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: invoice_app
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+
+      - name: アプリのバージョンを確認（タグと一致しているか）
+        run: |
+          ver="$(sed -n 's/^APP_VERSION_NUM = "\(.*\)"$/\1/p' app_common.py | head -n 1)"
+          if [ -z "$ver" ]; then echo "::error::APP_VERSION_NUM not found in app_common.py"; exit 1; fi
+          if [ -n "$TAG" ] && [ "v$ver" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match APP_VERSION_NUM $ver (bump app_common.py first)"
+            exit 1
+          fi
+          echo "APP_VERSION_NUM=$ver" >> "$GITHUB_ENV"
+          # この名前は build_deb.sh が作るファイル名と同じにする
+          echo "DEB=invoice-generator-tool_${ver}_amd64.deb" >> "$GITHUB_ENV"
+          echo "APP_VERSION_NUM=$ver TAG=$TAG"
+
+      - name: .deb を作る（build_deb.sh）
+        run: |
+          bash build_deb.sh
+          ls -l "$DEB"
+
+      - name: .deb の中身を確かめる
+        run: |
+          dpkg-deb --info "$DEB"
+          test "$(dpkg-deb --field "$DEB" Package)" = "invoice-generator-tool"
+          test "$(dpkg-deb --field "$DEB" Version)" = "$APP_VERSION_NUM"
+          test "$(dpkg-deb --field "$DEB" Architecture)" = "amd64"
+          dpkg-deb --field "$DEB" Depends | grep -q "libxcb-cursor0"
+          contents="$(dpkg-deb --contents "$DEB")"
+          for f in \
+              ./opt/invoice-generator-tool/invoice-generator-tool \
+              ./opt/invoice-generator-tool/_internal/assets/BIZUDPGothic-Regular.ttf \
+              ./opt/invoice-generator-tool/_internal/assets/BIZUDPGothic-Bold.ttf \
+              ./usr/bin/invoice-generator-tool \
+              ./usr/share/applications/invoice-generator-tool.desktop; do
+            if ! grep -qF " $f" <<< "$contents"; then echo "::error::$f is missing from the .deb"; exit 1; fi
+          done
+          echo "OK: package fields and files"
+
+      # 画面（タイトルに「Version x.y」が出るメインウィンドウ）が開くかを確かめる。
+      # 実際の利用者と同じく apt でインストールし、/usr/bin のランチャーから起動する。
+      - name: インストールと起動テスト（メイン画面が開くか）
+        run: |
+          sudo apt-get update -qq
+          # Xvfb（画面のないX）と、ウィンドウを探す xdotool。
+          # 残りはQtのX11表示に必要な部品で、デスクトップ版Ubuntuには最初から入っているもの。
+          sudo apt-get install -y -qq xvfb xdotool \
+              libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+              libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xfixes0 libxcb-xkb1 \
+              libegl1 libgl1 libfontconfig1 libdbus-1-3 >/dev/null
+          sudo apt-get install -y "./$DEB"
+          test -x /usr/bin/invoice-generator-tool
+
+          Xvfb :99 -screen 0 1280x1024x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          xvfb_pid=$!
+          trap 'kill "$xvfb_pid" 2>/dev/null || true' EXIT
+          export DISPLAY=:99 QT_QPA_PLATFORM=xcb
+          sleep 2
+          invoice-generator-tool > "$RUNNER_TEMP/app.log" 2>&1 &
+          pid=$!
+          title=""
+          for i in $(seq 1 90); do
+            sleep 1
+            if ! kill -0 "$pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/app.log"
+              echo "::error::app exited early"
+              exit 1
+            fi
+            win="$(xdotool search --name "Version $APP_VERSION_NUM" 2>/dev/null | head -n 1 || true)"
+            if [ -n "$win" ]; then title="$(xdotool getwindowname "$win")"; break; fi
+          done
+          kill "$pid" 2>/dev/null || true
+          if [ -z "$title" ]; then
+            cat "$RUNNER_TEMP/app.log"
+            echo "::error::Main window did not appear"
+            exit 1
+          fi
+          echo "OK: main window '$title' opened after ${i}s"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: invoice-generator-tool-linux-deb
+          path: invoice_app/${{ env.DEB }}
+          retention-days: 14
+
+      - name: Releaseに添付する
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$DEB" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: 添付した .deb をダウンロードし直して確かめる
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/dl"
+          gh release download "$TAG" --pattern "$DEB" --dir "$RUNNER_TEMP/dl" --clobber --repo "$GITHUB_REPOSITORY"
+          local_sum="$(sha256sum "$DEB" | cut -d' ' -f1)"
+          remote_sum="$(sha256sum "$RUNNER_TEMP/dl/$DEB" | cut -d' ' -f1)"
+          if [ "$local_sum" != "$remote_sum" ]; then
+            echo "::error::Downloaded asset differs ($local_sum vs $remote_sum)"
+            exit 1
+          fi
+          echo "OK: release asset $DEB ($local_sum)"

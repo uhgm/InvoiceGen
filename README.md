@@ -96,7 +96,7 @@ PDFや設定ファイルが残っていても配布ZIPには含まれません�
 3. `python make_release.py` を実行して配布用ZIPを作り直す
 4. GitHubの「Releases」→「Draft a new release」で新しいタグ（例：`v1.5`）を作り、
    変更点を本文に書いて、`invoice_generator_tool.zip` を添付して公開する
-5. Windows版のインストーラーは GitHub Actions が自動で作って添付する（「Actions」タブで緑になるのを確認）
+5. Windows版のインストーラーと Linux版の .deb は GitHub Actions が自動で作って添付する（「Actions」タブで緑になるのを確認）
 
 
 ## 使用技術
