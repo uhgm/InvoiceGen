@@ -63,6 +63,13 @@ v1.2から、GitHubの「Releases」機能を使う方式に変更しました�
      新しいインストーラーを自動でダウンロードし、ツールを閉じて上書きインストールし、
      終わると自動でもう一度開きます（v1.9から）。
 
+  ※ Linux版の .deb（invoice-generator-tool_<バージョン>_amd64.deb）も、
+     ⑨で公開すると GitHub Actions が自動で作って同じReleaseに添付します（v1.11から）。
+     「Actions」タブで「Linux deb ビルド」が緑になっていればOK。
+     作り直したいときは、Actions →「Linux deb ビルド」→「Run workflow」でタグを入れて実行。
+     .deb版は「🔄 アップデート確認」で自動更新はできません（新しい版があると知らせて
+     配布ページを開くだけ）。新しい .deb をダウンロードして入れ直してもらってください。
+
 
 ----------------------------------------------------
 【チェックリスト（コピペして使ってください）】
@@ -76,6 +83,8 @@ v1.2から、GitHubの「Releases」機能を使う方式に変更しました�
 □ 「Publish release」を押した
 □ 「Actions」タブの「Windows exe ビルド」が緑になり、Releaseに
    invoice-generator-tool-windows-setup.exe が付いたのを確認した
+□ 「Actions」タブの「Linux deb ビルド」が緑になり、Releaseに
+   invoice-generator-tool_<バージョン>_amd64.deb が付いたのを確認した
 □ https://github.com/uhgm/InvoiceGen/releases/latest
    をブラウザで開いて、新しいバージョンが表示されているか確認した
 

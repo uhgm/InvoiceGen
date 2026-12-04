@@ -215,11 +215,19 @@ These are optional extras for people who'd rather not install Python at
 all — the plain source zip + 01_setup is still the main distribution
 path and what the in-app updater uses (see the warning above).
 
-  - Linux .deb: run `bash build_deb.sh` on an actual Linux machine (needs
-    dpkg-deb, python3-venv, python3-tk). Produces
-    invoice-generator-tool_<version>_amd64.deb. PyInstaller doesn't
-    cross-compile, so this can't be built for Windows from Linux or
-    vice versa.
+  - Linux .deb: built by GitHub Actions
+    (.github/workflows/build-linux-deb.yml) since v1.11 — publishing a
+    Release runs build_deb.sh on an ubuntu-22.04 runner and attaches
+    invoice-generator-tool_<version>_amd64.deb to it (or run it by hand:
+    `gh workflow run build-linux-deb.yml -f tag=v1.x`). 22.04 on purpose:
+    PyInstaller output only runs on glibc >= the build machine's, so an
+    older base keeps older distros working. Before attaching, it checks
+    tag == APP_VERSION_NUM, the control fields / bundled fonts, then
+    `apt install`s the .deb and launches /usr/bin/invoice-generator-tool
+    under Xvfb until the "Version x.y" window appears. PRs run all of
+    that except the attach. You can still run `bash build_deb.sh` on a
+    Linux machine by hand (needs dpkg-deb, python3-venv). PyInstaller
+    doesn't cross-compile, so this can't be built from macOS/Windows.
   - Windows installer: built by GitHub Actions
     (.github/workflows/build-windows-exe.yml) on a windows-latest
     runner, so no Windows machine is needed. PyInstaller (--onedir)
