@@ -4,6 +4,7 @@
 main_window.py（画面）から呼び出される。
 """
 import os
+import re
 import sys
 import datetime
 
@@ -650,6 +651,35 @@ def _draw_cell_text(c, text, x, row_bottom, row_h, max_width, font, size):
     c.drawString(x, base1 - s2 * 1.1, line2)
 
 
+def _wrap_address(c, parts, max_width, font, size, max_lines=3):
+    """住所を、文字の大きさを変えずに max_width に収まるよう折り返す。
+    (行のリスト, 文字サイズ) を返す。parts は改行してよい区切りで分けた住所
+    （郵便番号・住所・建物名など）で、入らないときはこの区切りで改行する。
+    1つの区切りだけで幅に入らないときは、入るところで切る。
+    max_lines 行でも入らないときだけ、全体を少し小さくする。"""
+    parts = [p for p in (str(p).strip(" 　") for p in parts) if p]
+
+    def fits(s, sz):
+        return c.stringWidth(s, font, sz) <= max_width
+
+    while True:
+        lines = []
+        for part in parts:
+            if lines and fits(lines[-1] + " " + part, size):
+                lines[-1] += " " + part
+                continue
+            while not fits(part, size) and len(part) > 1:
+                cut = len(part)
+                while cut > 1 and not fits(part[:cut], size):
+                    cut -= 1
+                lines.append(part[:cut])
+                part = part[cut:]
+            lines.append(part)
+        if len(lines) <= max_lines or size <= 5:
+            return lines, size
+        size -= 0.25
+
+
 def _draw_distributed(c, text, x_left, x_right, y, font, size):
     """Excelの「均等割り付け」のように、文字の間隔を広げて
     x_left〜x_right の幅いっぱいに描く（見本の発行元名称・電話番号の見た目）。"""
@@ -736,30 +766,44 @@ def _draw_classic_issuer_block(c, x_left, x1, y_top, data):
         return y_top
     line_h = 25
     label_w = 50  # 「電話」「FAX」の見出しぶんの幅
+    size = 12  # 名称・代表者・住所・電話・FAXは同じ文字サイズにそろえる
+    width = x1 - x_left
     name_y = y = y_top
 
     if data.get("issuer_name"):
-        _draw_distributed(c, data["issuer_name"], x_left, x1, y, FONT_REGULAR, 13)
+        _draw_distributed(c, data["issuer_name"], x_left, x1, y, FONT_REGULAR, size)
         y -= line_h
 
     # 代表者名は名称のすぐ下に（見本にはない項目だが、入力されていれば印字する）。
     # 長いときは改行せず、文字の高さを保ったまま横に詰めて必ず1行に収める。
     if data.get("issuer_representative"):
-        _draw_condensed(c, data["issuer_representative"], x_left, y, x1 - x_left, FONT_REGULAR, 12)
+        _draw_condensed(c, data["issuer_representative"], x_left, y, width, FONT_REGULAR, size)
         y -= line_h
 
     issuer_zip = data.get("issuer_zip", "")
     issuer_addr = data.get("issuer_address", "")
     if issuer_zip or issuer_addr:
         addr_line = f"〒{issuer_zip}{issuer_addr}" if issuer_zip else issuer_addr
-        _draw_fitted(c, addr_line, x_left, y, x1 - x_left, FONT_REGULAR, 12)
+        lines, addr_size = [addr_line], size
+        if c.stringWidth(addr_line, FONT_REGULAR, size) > width:
+            # 住所が長くても名称と同じ大きさのまま、郵便番号のあとや空白（建物名の前など）で
+            # 改行して折り返す
+            parts = re.split(r"[ 　]+", issuer_addr)
+            if issuer_zip:
+                parts.insert(0, f"〒{issuer_zip}")
+            lines, addr_size = _wrap_address(c, parts, width, FONT_REGULAR, size)
+        c.setFont(FONT_REGULAR, addr_size)
+        for i, line in enumerate(lines):
+            if i:
+                y -= addr_size * 1.35
+            c.drawString(x_left, y, line)
         y -= line_h
 
     for label, key in (("電話", "issuer_tel"), ("FAX", "issuer_fax")):
         if data.get(key):
-            c.setFont(FONT_REGULAR, 12)
+            c.setFont(FONT_REGULAR, size)
             c.drawString(x_left, y, label)
-            _draw_distributed(c, data[key], x_left + label_w, x1, y, FONT_REGULAR, 12)
+            _draw_distributed(c, data[key], x_left + label_w, x1, y, FONT_REGULAR, size)
             y -= line_h
 
     seal_path = data.get("seal_path")
