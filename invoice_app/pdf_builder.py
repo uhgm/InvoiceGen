@@ -606,6 +606,23 @@ def _draw_fitted(c, text, x, y, max_width, font, size, align="left"):
         c.drawString(x, y, text)
 
 
+def _draw_condensed(c, text, x, y, max_width, font, size):
+    """文字の高さはそのままに、横幅だけを詰めて（長体をかけて）必ず1行で max_width に収める。
+    幅に収まっているときは普通に描く。左寄せ。"""
+    text = str(text)
+    width = c.stringWidth(text, font, size)
+    # 横の詰め具合はPDFの描画状態に残り、後に描く文字まで詰まってしまうため、
+    # saveState/restoreState でこの1行だけに閉じ込める。
+    c.saveState()
+    t = c.beginText(x, y)
+    t.setFont(font, size)
+    if width > max_width:
+        t.setHorizScale(100.0 * max_width / width)
+    t.textOut(text)
+    c.drawText(t)
+    c.restoreState()
+
+
 def _draw_cell_text(c, text, x, row_bottom, row_h, max_width, font, size):
     """表の品名・摘要欄の文字を左寄せで描く。少し縮めても1行に入らなければ
     2行に折り返し、それでも入らないときだけ末尾を「…」にする。"""
@@ -725,9 +742,10 @@ def _draw_classic_issuer_block(c, x_left, x1, y_top, data):
         _draw_distributed(c, data["issuer_name"], x_left, x1, y, FONT_REGULAR, 13)
         y -= line_h
 
-    # 代表者名は名称のすぐ下に（見本にはない項目だが、入力されていれば印字する）
+    # 代表者名は名称のすぐ下に（見本にはない項目だが、入力されていれば印字する）。
+    # 長いときは改行せず、文字の高さを保ったまま横に詰めて必ず1行に収める。
     if data.get("issuer_representative"):
-        _draw_fitted(c, data["issuer_representative"], x_left, y, x1 - x_left, FONT_REGULAR, 12)
+        _draw_condensed(c, data["issuer_representative"], x_left, y, x1 - x_left, FONT_REGULAR, 12)
         y -= line_h
 
     issuer_zip = data.get("issuer_zip", "")
